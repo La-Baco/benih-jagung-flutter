@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../layanan/api.dart';
 import '../tema.dart';
 import '../widget/kartu_hasil.dart';
+import 'ubah_sandi.dart';
 
 // Halaman Akun (Gambar 3.16b): nama, email, peran, ringkasan jumlah klasifikasi, dan logout.
 class HalamanAkun extends StatefulWidget {
@@ -88,6 +89,14 @@ class _HalamanAkunState extends State<HalamanAkun> {
                 'daya berkecambah.'),
           ),
           const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => HalamanUbahSandi(api: widget.api, onSesiBerakhir: widget.onSesiBerakhir),
+            )),
+            icon: const Icon(Icons.lock_reset),
+            label: const Text('Ubah kata sandi'),
+          ),
+          const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: widget.onKeluar,
             icon: const Icon(Icons.logout),

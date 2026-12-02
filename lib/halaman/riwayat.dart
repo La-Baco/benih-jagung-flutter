@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../layanan/api.dart';
@@ -17,10 +19,15 @@ class HalamanRiwayat extends StatefulWidget {
 
 class _HalamanRiwayatState extends State<HalamanRiwayat> {
   final List<Riwayat> _isi = [];
+  final _kolomCari = TextEditingController();
+  Timer? _jedaCari;
+  String _cari = '';
   int _halaman = 0;
   int _halamanTerakhir = 1;
   bool _memuat = false;
   String? _galat;
+  // Nomor permintaan terakhir. Jawaban permintaan lama (misalnya kata kunci sebelum diketik ulang) diabaikan.
+  int _permintaan = 0;
 
   @override
   void initState() {
@@ -28,14 +35,42 @@ class _HalamanRiwayatState extends State<HalamanRiwayat> {
     _muat();
   }
 
+  @override
+  void dispose() {
+    _jedaCari?.cancel();
+    _kolomCari.dispose();
+    super.dispose();
+  }
+
+  // Pencarian dikirim ke server setelah pengguna berhenti mengetik sebentar.
+  void _ketikCari(String isi) {
+    _jedaCari?.cancel();
+    _jedaCari = Timer(const Duration(milliseconds: 450), () => _terapkanCari(isi));
+  }
+
+  void _terapkanCari(String isi) {
+    _jedaCari?.cancel();
+    if (isi.trim() == _cari) return;
+    _cari = isi.trim();
+    _muat(ulang: true);
+  }
+
+  void _hapusCari() {
+    _kolomCari.clear();
+    _terapkanCari('');
+    setState(() {});
+  }
+
   Future<void> _muat({bool ulang = false}) async {
-    if (_memuat) return;
+    if (_memuat && !ulang) return;
+    final nomor = ++_permintaan;
     setState(() {
       _memuat = true;
       _galat = null;
     });
     try {
-      final hasil = await widget.api.riwayat(halaman: ulang ? 1 : _halaman + 1);
+      final hasil = await widget.api.riwayat(halaman: ulang ? 1 : _halaman + 1, cari: _cari);
+      if (!mounted || nomor != _permintaan) return;
       setState(() {
         if (ulang) _isi.clear();
         _isi.addAll(hasil.isi);
@@ -43,21 +78,44 @@ class _HalamanRiwayatState extends State<HalamanRiwayat> {
         _halamanTerakhir = hasil.halamanTerakhir;
       });
     } on GagalApi catch (e) {
+      if (nomor != _permintaan) return;
       if (e.sesiBerakhir) {
         widget.onSesiBerakhir();
         return;
       }
-      setState(() => _galat = e.pesan);
+      if (mounted) setState(() => _galat = e.pesan);
     } finally {
-      if (mounted) setState(() => _memuat = false);
+      if (mounted && nomor == _permintaan) setState(() => _memuat = false);
     }
+  }
+
+  Widget _kotakCari() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: _kolomCari,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          hintText: 'Cari: layak, tidak layak, ID, atau 27/11/2026',
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _kolomCari.text.isEmpty
+              ? null
+              : IconButton(tooltip: 'Hapus pencarian', icon: const Icon(Icons.close), onPressed: _hapusCari),
+        ),
+        onChanged: (isi) {
+          setState(() {});
+          _ketikCari(isi);
+        },
+        onSubmitted: _terapkanCari,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Riwayat Klasifikasi')),
-      body: _isi.isEmpty && _memuat
+      body: _isi.isEmpty && _memuat && _cari.isEmpty
           ? const Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -69,10 +127,19 @@ class _HalamanRiwayatState extends State<HalamanRiwayat> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-                  if (_isi.isEmpty && _galat == null)
-                    const Kotak(
-                      child: Text('Belum ada riwayat. Hasil setiap klasifikasi benih akan tersimpan di sini.',
-                          style: TextStyle(color: Warna.tintaLembut)),
+                  _kotakCari(),
+                  if (_isi.isEmpty && _memuat)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_isi.isEmpty && _galat == null)
+                    Kotak(
+                      child: Text(
+                          _cari.isEmpty
+                              ? 'Belum ada riwayat. Hasil setiap klasifikasi benih akan tersimpan di sini.'
+                              : 'Tidak ada riwayat yang cocok dengan "$_cari".',
+                          style: const TextStyle(color: Warna.tintaLembut)),
                     ),
                   for (final r in _isi) BarisRiwayat(riwayat: r, header: widget.api.headerToken),
                   if (_galat != null) ...[

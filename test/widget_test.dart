@@ -255,10 +255,91 @@ void main() {
     expect(find.text('Skor kepercayaan: '), findsNothing);
     expect(find.text('Layak'), findsWidgets);
 
+    // Layar setinggi HP biasa, supaya tombol di bagian bawah halaman Akun ikut tergambar.
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
     await tester.tap(find.text('Akun'));
     await tester.pumpAndSettle();
     expect(find.text('petani@benih.test'), findsOneWidget);
     expect(find.text('20 Nov 2026'), findsOneWidget);
+    expect(find.text('Ubah kata sandi'), findsOneWidget);
+    expect(find.text('Logout'), findsOneWidget);
+  });
+
+  testWidgets('riwayat bisa dicari dan kata kunci dikirim ke server', (tester) async {
+    final dicari = <String?>[];
+    final api = await buatApi(
+      MockClient((permintaan) async {
+        if (permintaan.url.path.endsWith('/riwayat')) dicari.add(permintaan.url.queryParameters['cari']);
+        return json({'data': [], 'halaman': 1, 'halaman_terakhir': 1, 'total': 0}, 200);
+      }),
+      tersimpan: {'token': '1|abc', 'nama': 'Petani Contoh', 'email': 'petani@benih.test'},
+    );
+    await tester.pumpWidget(AplikasiBenih(api: api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Riwayat'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'tidak layak');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(dicari.last, 'tidak layak');
+    expect(find.text('Tidak ada riwayat yang cocok dengan "tidak layak".'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Hapus pencarian'));
+    await tester.pumpAndSettle();
+    expect(dicari.last, isNull);
+  });
+
+  testWidgets('ubah kata sandi memeriksa isian lalu mengirim sandi lama dan baru', (tester) async {
+    Map<String, String>? dikirim;
+    final api = await buatApi(
+      MockClient((permintaan) async {
+        if (permintaan.url.path.endsWith('/ubah-sandi')) {
+          dikirim = Uri.splitQueryString(permintaan.body);
+          if (dikirim!['sandi_lama'] != '12345678') {
+            return json({'message': 'Kata sandi lama salah.', 'errors': {'sandi_lama': ['Kata sandi lama salah.']}}, 422);
+          }
+          return json({'message': 'Kata sandi berhasil diubah.'}, 200);
+        }
+        return json({'data': [], 'halaman': 1, 'halaman_terakhir': 1, 'total': 0}, 200);
+      }),
+      tersimpan: {'token': '1|abc', 'nama': 'Petani Contoh', 'email': 'petani@benih.test'},
+    );
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.75;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(AplikasiBenih(api: api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(NavigationDestination, 'Akun'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ubah kata sandi'));
+    await tester.pumpAndSettle();
+
+    final kolom = find.byType(TextFormField);
+    await tester.enterText(kolom.at(1), 'pendek');
+    await tester.enterText(kolom.at(2), 'lain');
+    await tester.tap(find.widgetWithText(FilledButton, 'Simpan kata sandi'));
+    await tester.pump();
+    expect(find.text('Kata sandi lama wajib diisi.'), findsOneWidget);
+    expect(find.text('Kata sandi baru minimal 8 karakter.'), findsOneWidget);
+    expect(find.text('Konfirmasi kata sandi baru tidak sama.'), findsOneWidget);
+
+    await tester.enterText(kolom.at(0), 'salah123');
+    await tester.enterText(kolom.at(1), 'sandiBaru99');
+    await tester.enterText(kolom.at(2), 'sandiBaru99');
+    await tester.tap(find.widgetWithText(FilledButton, 'Simpan kata sandi'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kata sandi lama salah.'), findsOneWidget);
+
+    await tester.enterText(kolom.at(0), '12345678');
+    await tester.tap(find.widgetWithText(FilledButton, 'Simpan kata sandi'));
+    await tester.pumpAndSettle();
+    expect(dikirim, {'sandi_lama': '12345678', 'password': 'sandiBaru99', 'password_confirmation': 'sandiBaru99'});
+    expect(find.text('Kata sandi berhasil diubah.'), findsOneWidget);
     expect(find.text('Logout'), findsOneWidget);
   });
 

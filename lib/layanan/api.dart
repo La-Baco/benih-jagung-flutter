@@ -153,6 +153,16 @@ class Api {
     return data['message'] as String;
   }
 
+  // Ubah kata sandi dari halaman Akun. HP ini tetap masuk; HP lain harus masuk dengan kata sandi baru.
+  Future<String> ubahSandi(String sandiLama, String sandiBaru, String konfirmasi) async {
+    final data = await _kirim(() => _klien.put(
+          Uri.parse('$alamatApi/ubah-sandi'),
+          headers: headerToken,
+          body: {'sandi_lama': sandiLama, 'password': sandiBaru, 'password_confirmation': konfirmasi},
+        ));
+    return data['message'] as String;
+  }
+
   Future<Pengguna> _simpanSesi(Map<String, dynamic> data) async {
     final pengguna = data['pengguna'] as Map<String, dynamic>;
     await sesi.simpan(data['token'] as String, pengguna['nama'] as String, pengguna['email'] as String);
@@ -177,9 +187,13 @@ class Api {
     return Riwayat.dariJson(data['data'] as Map<String, dynamic>);
   }
 
-  Future<DaftarRiwayat> riwayat({int halaman = 1}) async {
-    final data = await _kirim(
-        () => _klien.get(Uri.parse('$alamatApi/riwayat?page=$halaman'), headers: headerToken));
+  // [cari]: hasil (layak / tidak layak), ID riwayat, atau tanggal (27/11/2026). Kosong berarti semua riwayat.
+  Future<DaftarRiwayat> riwayat({int halaman = 1, String cari = ''}) async {
+    final alamat = Uri.parse('$alamatApi/riwayat').replace(queryParameters: {
+      'page': '$halaman',
+      if (cari.trim().isNotEmpty) 'cari': cari.trim(),
+    });
+    final data = await _kirim(() => _klien.get(alamat, headers: headerToken));
     final isi = (data['data'] as List).map((e) => Riwayat.dariJson(e as Map<String, dynamic>)).toList();
     return DaftarRiwayat(isi, data['halaman'] as int, data['halaman_terakhir'] as int, data['total'] as int,
         Ringkasan.dariJson(data['ringkasan'] as Map<String, dynamic>?));
